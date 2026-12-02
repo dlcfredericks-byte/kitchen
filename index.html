@@ -27,6 +27,40 @@
     go.onclick = function () { go.style.display = 'none'; document.documentElement.requestFullscreen().catch(function () {}); };
     document.addEventListener('fullscreenchange', show);
     show();
+
+    // The Apps Script app lives in a nested googleusercontent iframe. Reloading that
+    // inner frame (or Chrome discarding it after sleep) leaves this page dark. Reload
+    // the /exec URL when the app asks, or when it stops answering after we come back.
+    var APP = document.querySelector('iframe').getAttribute('src');
+    var frame = document.querySelector('iframe');
+    var lastBeat = 0, lastReload = 0;
+    function fromKitchen(origin) {
+      try {
+        var h = new URL(origin).hostname;
+        return h === 'script.google.com' || /\.script\.googleusercontent\.com$/.test(h);
+      } catch (e) { return false; }
+    }
+    function reloadFrame() {
+      var now = Date.now();
+      if (now - lastReload < 30000) return;
+      lastReload = now;
+      lastBeat = 0;
+      frame.src = APP;
+    }
+    window.addEventListener('message', function (e) {
+      if (!fromKitchen(e.origin) || !e.data || typeof e.data !== 'object') return;
+      if (e.data.type === 'kitchen-alive') lastBeat = Date.now();
+      if (e.data.type === 'kitchen-reload') reloadFrame();
+    });
+    document.addEventListener('visibilitychange', function () {
+      if (document.visibilityState !== 'visible') return;
+      if (!lastBeat) return; // v41 and earlier don't ping; don't reload a first load that's just slow
+      var saw = lastBeat;
+      setTimeout(function () {
+        if (document.visibilityState !== 'visible') return;
+        if (lastBeat === saw) reloadFrame();
+      }, 2000);
+    });
   </script>
 </body>
 </html>
